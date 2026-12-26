@@ -179,6 +179,10 @@
     .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); opacity: 0; background: var(--text-1); color: var(--bg); padding: 8px 16px; border-radius: 10px; font-size: 13px; font-weight: 600; transition: .2s; pointer-events: none; z-index: 50; }
     .toast.show { opacity: 1; transform: translateX(-50%); }
 
+    .stale-note { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px; line-height: 1.65; color: var(--text-2); overflow-wrap: anywhere;
+      border: 1px solid color-mix(in srgb, var(--star) 45%, transparent); background: color-mix(in srgb, var(--star) 10%, transparent); }
+    .stale-note b { color: var(--text-1); }
+
     @media (max-width: 980px) {
       .layout { grid-template-columns: minmax(0,1fr); }
       .aside { position: static; }
@@ -355,6 +359,7 @@
         <div id="leagueBody"></div>
       </section>
       <section class="view" id="view-esports">
+        <div class="stale-note" id="esStale" hidden></div>
         <div class="filters" id="esFilters"></div>
         <div id="esList"></div>
       </section>
@@ -380,7 +385,7 @@
       <div class="panel widget">
         <h3>数据来源</h3>
         <div id="sources"></div>
-        <p class="muted" style="margin-top:10px">足球 / 篮球 / 综合：<a href="https://www.zhibo8.com/" target="_blank" rel="noopener">直播吧</a>（ESPN 兜底）；电竞：<a href="https://liquipedia.net/" target="_blank" rel="noopener">Liquipedia</a>（CC BY-SA 3.0）。时间均为北京时间，「进行中」按开赛时间估算。</p>
+        <p class="muted" style="margin-top:10px">足球 / 篮球 / 综合：<a href="https://www.zhibo8.com/" target="_blank" rel="noopener">直播吧</a>（ESPN 兜底）；电竞：Source: <a href="https://www.pandascore.co/" target="_blank" rel="noopener">PandaScore</a>。时间均为北京时间，「进行中」按开赛时间估算。</p>
       </div>
     </aside>
   </div>
@@ -703,6 +708,22 @@ function timeline(list, el, emptyText) {
   $('#moreBtn') && ($('#moreBtn').onclick = () => { state.days += 3; render(); });
 }
 
+// ── 来源停更：抓取失败的来源写明数据停在哪天（updated = 上次成功时间），不显示成「0 场」──
+const srcDate = s => s && s.updated ? `${+s.updated.slice(5, 7)}/${+s.updated.slice(8, 10)}` : '';
+const gameSrc = g => (DATA.sources || []).find(s => s.name === '电竞 ' + g || s.name === 'Liquipedia ' + g);
+const gameStale = g => { const s = gameSrc(g); return s && !s.ok ? s : null; };
+const esAllStale = () => GAMES.every(gameStale);
+const hasEs = () => DATA.events.some(e => e.sport === 'esports');
+function esStaleText(game = 'all') {
+  const bad = (game === 'all' ? GAMES : [game]).filter(gameStale);
+  if (!bad.length) return '';
+  const by = {};
+  bad.forEach(g => { (by[srcDate(gameStale(g)) || '未知日期'] ||= []).push(g); });
+  return Object.entries(by).map(([d, gs]) => `${gs.join('、')}停在 ${d}`).join('；');
+}
+// 某大类没有数据是因为来源全部停更时，返回「停更」文字，否则返回场次
+const cntText = (sp, n) => sp === 'esports' && !n && esAllStale() ? '停更' : n;
+
 // ── 赛程 ──
 function feedList() {
   return DATA.events.filter(e => {
@@ -719,10 +740,10 @@ function feedList() {
 function renderFeed() {
   const cnt = k => DATA.events.filter(e => k === 'fav' ? isFav(e) : k === 'china' ? e.china : e.sport === k).length;
   const cats = [['all', '全部'], ['fav', '⭐ 关注'], ['china', '🇨🇳 中国'], ...Object.entries(SPORTS).map(([k, [n]]) => [k, n])];
-  $('#feedFilters').innerHTML = cats.map(([k, n]) => `<button class="chip ${state.cat === k ? 'active' : ''}" data-cat="${k}">${n}${k !== 'all' ? `<small>${cnt(k)}</small>` : ''}</button>`).join('') +
+  $('#feedFilters').innerHTML = cats.map(([k, n]) => `<button class="chip ${state.cat === k ? 'active' : ''}" data-cat="${k}">${n}${k !== 'all' ? `<small>${cntText(k, cnt(k))}</small>` : ''}</button>`).join('') +
     `<span class="spacer"></span><label class="toggle"><input type="checkbox" id="hideDone" ${state.hideDone ? 'checked' : ''}>隐藏已结束</label>
      <label class="toggle"><input type="checkbox" id="esMajor" ${state.esMajor ? 'checked' : ''}>电竞只看重点</label>`;
-  const empty = state.cat === 'fav' ? '还没有关注的队伍：点任意比赛里的队名就能关注' : '这几天没有比赛';
+  const empty = state.cat === 'fav' ? '还没有关注的队伍：点任意比赛里的队名就能关注' : state.cat === 'esports' && !hasEs() && esAllStale() ? `电竞数据已停更：${esStaleText()}` : '这几天没有比赛';
   timeline(feedList(), $('#feedList'), empty);
 }
 
@@ -754,10 +775,13 @@ function renderLeague() {
 function renderEsports() {
   const es = DATA.events.filter(e => e.sport === 'esports');
   const cnt = g => es.filter(e => e.game === g && (!state.esMajor || e.major || e.china)).length;
-  $('#esFilters').innerHTML = [['all', '全部'], ...GAMES.map(g => [g, g])].map(([k, n]) => `<button class="chip ${state.game === k ? 'active' : ''}" data-game="${esc(k)}">${esc(n)}${k !== 'all' ? `<small>${cnt(k)}</small>` : ''}</button>`).join('') +
+  $('#esFilters').innerHTML = [['all', '全部'], ...GAMES.map(g => [g, g])].map(([k, n]) => `<button class="chip ${state.game === k ? 'active' : ''}" data-game="${esc(k)}">${esc(n)}${k !== 'all' ? `<small>${gameStale(k) && !cnt(k) ? '停更' : cnt(k)}</small>` : ''}</button>`).join('') +
     `<span class="spacer"></span><label class="toggle"><input type="checkbox" id="esMajor2" ${state.esMajor ? 'checked' : ''}>只看重点赛事 + 中国战队</label>`;
   const list = es.filter(e => (state.game === 'all' || e.game === state.game) && (!state.esMajor || e.major || e.china || isFav(e)) && !(state.hideDone && liveStatus(e) === 'post'));
-  timeline(list, $('#esList'), '这几天没有符合条件的比赛，可以取消「只看重点」');
+  const stale = esStaleText(state.game);
+  $('#esStale').hidden = !stale;
+  $('#esStale').innerHTML = stale ? `<b>⚠️ 电竞数据已停更：${esc(stale)}。</b><br>${GAMES.some(g => /已停用|empty/.test(gameStale(g)?.error || '')) ? '原来的数据来源不再允许本站抓取，正在等待接入新来源。' : '数据来源暂时抓取失败，恢复后会自动更新。'}这里没有比赛不代表没有赛事，请以官方赛程为准。` : '';
+  timeline(list, $('#esList'), stale ? '数据停更期间没有赛程可显示' : '这几天没有符合条件的比赛，可以取消「只看重点」');
 }
 
 // ── 订阅 ──
@@ -765,7 +789,7 @@ function renderSub() {
   const desc = { 'china.ics': '中国国家队、中国战队（LPL / KPL / 中国区 VCT 等）', 'football.ics': '中超、五大联赛、欧冠、亚洲杯等', 'basketball.ics': 'NBA、CBA', 'esports.ics': '世界赛、MSI、LPL、LCK、KPL、VCT、Major、TI 等重点赛事' };
   $('#feeds').innerHTML = Object.entries(DATA.feeds || {}).map(([fn, f]) => {
     const url = SITE + fn;
-    return `<div class="panel feed"><b>${esc(f.title.replace('Match Day · ', ''))}</b><span class="muted">${desc[fn] || ''} · 未来 14 天 ${f.count} 场</span>
+    return `<div class="panel feed"><b>${esc(f.title.replace('Match Day · ', ''))}</b><span class="muted">${desc[fn] || ''} · ${fn === 'esports.ics' && !f.count ? (esAllStale() ? '数据已停更：' + esc(esStaleText()) : '暂停提供（新来源的条款未允许日历订阅），赛程请看「电竞」页') : `未来 14 天 ${f.count} 场`}${fn === 'china.ics' && !(DATA.feeds['esports.ics'] || {}).count ? '（暂不含电竞）' : ''}</span>
       <code>${esc(url)}</code>
       <div class="feed-btns"><a class="btn primary" href="${esc(url.replace(/^https:/, 'webcal:'))}">订阅</a><button class="btn" data-copy="${esc(url)}">复制链接</button></div></div>`;
   }).join('');
@@ -777,11 +801,11 @@ function renderAside() {
   const live = DATA.events.filter(e => liveStatus(e) === 'live');
   const next = DATA.events.filter(e => e.ts > nowTs() && (e.china || isFav(e))).sort((a, b) => a.ts - b.ts)[0];
   $('#todayBox').innerHTML = `<h3>今天 · ${md(nowTs())} 周${WEEK[bjDate(nowTs()).getUTCDay()]}</h3>
-    ${Object.entries(SPORTS).map(([k, [n]]) => `<div class="kv"><span>${n}</span><b class="num">${today.filter(e => e.sport === k).length} 场</b></div>`).join('')}
+    ${Object.entries(SPORTS).map(([k, [n]]) => `<div class="kv"><span>${n}</span><b class="num">${(c => c === '停更' ? c : c + ' 场')(cntText(k, today.filter(e => e.sport === k).length))}</b></div>`).join('')}
     <div class="kv"><span>正在进行</span><b class="num" style="color:${live.length ? 'var(--live)' : 'inherit'}">${live.length} 场</b></div>
     ${next ? `<div class="kv" data-kit-item="match/${esc(encodeURIComponent(next.id))}"><span>下一场${isFav(next) ? '关注' : '中国'}</span><b style="text-align:right">${md(next.ts)} ${hm(next.ts)}<br><span class="muted">${esc(next.home && next.away ? `${next.home} vs ${next.away}` : next.stage || next.league)}</span></b></div>` : ''}`;
   $('#favBox').innerHTML = state.fav.size ? `<div class="favs">${[...state.fav].map(n => `<span class="fav-chip">★ ${esc(n)}<button data-unfav="${esc(n)}" title="取消关注">✕</button></span>`).join('')}</div>` : '<div class="muted">还没有关注</div>';
-  $('#sources').innerHTML = (DATA.sources || []).map(s => `<div class="src"><span class="dot ${s.ok ? '' : 'bad'}"></span><span style="flex:1">${esc(s.name)}</span><span class="muted num">${s.ok ? s.count : '失败'}</span></div>`).join('');
+  $('#sources').innerHTML = (DATA.sources || []).map(s => `<div class="src"><span class="dot ${s.ok ? '' : 'bad'}"></span><span style="flex:1">${esc(s.name)}</span><span class="muted num">${s.ok ? s.count : srcDate(s) ? '停在 ' + srcDate(s) : '失败'}</span></div>`).join('');
 }
 
 function render() {
@@ -812,12 +836,12 @@ function dayPage(key, q, box) {
   const days = [...new Set(DATA.events.map(e => dayKey(e.ts)))].sort(), di = days.indexOf(key);
   const nav = (k, t) => k ? `<a class="btn" href="${dayHref(k, sport)}">${t}</a>` : '';
   box.innerHTML = KIT.shell({ title: `${l.name}赛程`, note: `${l.sub} · ${all.length} 场 · 北京时间`,
-    chips: [['', '全部'], ...Object.entries(SPORTS).map(([k, [n]]) => [k, n])].map(([k, n]) => ({ text: n, href: dayHref(key, k), on: k === sport, count: dayEvents(key, k).length })),
+    chips: [['', '全部'], ...Object.entries(SPORTS).map(([k, [n]]) => [k, n])].map(([k, n]) => ({ text: n, href: dayHref(key, k), on: k === sport, count: cntText(k, dayEvents(key, k).length) })),
     sort: Object.keys(lgs).length > 1 ? [['', '全部联赛'], ...Object.entries(lgs).sort((a, b) => b[1] - a[1]).map(([g, c]) => [g, `${g}（${c}）`])] : null, sortVal: lg,
     body: `<div class="day-nav">${nav(days[di - 1], '‹ 前一天')}${nav(days[di + 1], '后一天 ›')}<span class="spacer"></span>
         <label class="toggle"><input type="checkbox" id="hideDone" ${state.hideDone ? 'checked' : ''}>隐藏已结束</label>
         <label class="toggle"><input type="checkbox" id="esMajor" ${state.esMajor ? 'checked' : ''}>电竞只看重点</label></div>
-      <div class="panel list">${all.slice(0, listN).map(e => row(e)).join('') || '<div class="empty">没有符合条件的比赛</div>'}</div>`,
+      <div class="panel list">${all.slice(0, listN).map(e => row(e)).join('') || `<div class="empty">${sport === 'esports' && esAllStale() ? `电竞数据已停更：${esc(esStaleText())}` : '没有符合条件的比赛'}</div>`}</div>`,
     more: all.length > listN ? `加载更多（${listN} / ${all.length}）` : '' });
 }
 KIT.list('day', dayPage);
@@ -963,6 +987,8 @@ async function load() {
     DATA = await r.json();
     const u = new Date(DATA.updated);
     $('#updated').textContent = `更新于 ${u.getMonth() + 1}/${u.getDate()} ${String(u.getHours()).padStart(2, '0')}:${String(u.getMinutes()).padStart(2, '0')}`;
+    const bad = (DATA.sources || []).filter(s => !s.ok).length;
+    if (bad) $('#updated').textContent += ` · ${bad} 个来源异常`;
     MI = null;
     render();
     KIT.boot();

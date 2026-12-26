@@ -27,6 +27,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Run scraper
+        env:
+          PANDASCORE_TOKEN: ${{ secrets.PANDASCORE_TOKEN }}   # 电竞赛程；没配置时跳过电竞，页面写明停更日期
         run: python scraper.py
       - name: Commit data
         # data.json 里的 updated 每次都变，所以每次运行都会提交，仓库保持活跃、定时任务不会被停用
