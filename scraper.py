@@ -396,6 +396,7 @@ def main():
             events += [e for e in prev_es if e.get("game") == cn and lo <= e["ts"] <= hi]
             continue
         if slug in NEXT_MATCH:
+            sources[-1]["offseason"] = True          # 休赛期：0 场是正常的，pages-dashboard 据此不报警
             sources[-1]["next"] = {"t": iso(NEXT_MATCH[slug]["ts"]), "league": NEXT_MATCH[slug]["tour"]}
         for m in ms:
             if not lo <= m["ts"] <= hi:

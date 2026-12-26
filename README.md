@@ -118,7 +118,7 @@ GitHub Pages（index.html 读取同目录 data.json?t=时间戳，不走缓存�
 **电竞（PandaScore）**（`pandascore()` + `main()` 第 3 步）
 
 - 来源名为「电竞 <项目>」；没有令牌、请求失败或返回 0 场都标为异常，`updated` 保留上次成功时间，页面显示「停在 M/D」而不是 0 场
-- 时间窗口内 0 场时再查一次 `matches/upcoming`：之后还有比赛就是休赛期，来源记 `next`（下一场时间和赛事），页面写「下一场 M/D」；查不到才按异常处理
+- 时间窗口内 0 场时再查一次 `matches/upcoming`：之后还有比赛就是休赛期，来源记 `offseason: true` 和 `next`（下一场时间和赛事，pages-dashboard 据此不把 0 场当异常），页面写「下一场 M/D」；查不到才按异常处理
 - 取消、延期的比赛不收；双方比分都有且已结束才写比分
 - 失败时沿用旧数据里该项目、且仍在时间窗口内的比赛
 - id：`ps-<PandaScore 比赛 id>`
@@ -174,7 +174,8 @@ GitHub Pages（index.html 读取同目录 data.json?t=时间戳，不走缓存�
   "leagues": { "英超": { … }, … },             // 10 个联赛整季赛程
   "feeds": { "china.ics": { "title": "Match Day · 中国", "count": 42 }, … },   // 各订阅日历未结束场次；字段只增不减，pages-dashboard 会读
   "sources": [ { "name": "直播吧 英超", "ok": true, "count": 380, "updated": "…" },
-               { "name": "电竞 CS2", "ok": false, "error": "前 120 字符错误信息", "updated": "上次成功时间" } ]
+               { "name": "电竞 CS2", "ok": false, "error": "前 120 字符错误信息", "updated": "上次成功时间" },
+               { "name": "电竞 英雄联盟", "ok": true, "count": 0, "updated": "…", "offseason": true, "next": { "t": "2027-01-16T00:00+08:00", "league": "…" } } ]
 }
 ```
 
