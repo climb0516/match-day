@@ -779,8 +779,12 @@ function renderEsports() {
     `<span class="spacer"></span><label class="toggle"><input type="checkbox" id="esMajor2" ${state.esMajor ? 'checked' : ''}>只看重点赛事 + 中国战队</label>`;
   const list = es.filter(e => (state.game === 'all' || e.game === state.game) && (!state.esMajor || e.major || e.china || isFav(e)) && !(state.hideDone && liveStatus(e) === 'post'));
   const stale = esStaleText(state.game);
-  $('#esStale').hidden = !stale;
-  $('#esStale').innerHTML = stale ? `<b>⚠️ 电竞数据已停更：${esc(stale)}。</b><br>${GAMES.some(g => /已停用|empty/.test(gameStale(g)?.error || '')) ? '原来的数据来源不再允许本站抓取，正在等待接入新来源。' : '数据来源暂时抓取失败，恢复后会自动更新。'}这里没有比赛不代表没有赛事，请以官方赛程为准。` : '';
+  // 来源正常、只是时间窗口内没有比赛（休赛期）：写明下一场，不和停更混在一起
+  const rest = (state.game === 'all' ? GAMES : [state.game]).map(g => [g, gameSrc(g)]).filter(([, x]) => x?.ok && x.next)
+    .map(([g, x]) => `${g}未来 14 天没有比赛，下一场 ${+x.next.t.slice(5, 7)}/${+x.next.t.slice(8, 10)}（${x.next.league.replace(/ - .*/, '')}）`).join('；');
+  $('#esStale').hidden = !stale && !rest;
+  $('#esStale').innerHTML = stale ? `<b>⚠️ ${esAllStale() ? '' : '部分'}电竞数据已停更：${esc(stale)}。</b><br>${GAMES.some(g => /已停用|empty/.test(gameStale(g)?.error || '')) ? '原来的数据来源不再允许本站抓取，正在等待接入新来源。' : '数据来源暂时抓取失败，恢复后会自动更新。'}这里没有比赛不代表没有赛事，请以官方赛程为准。` : '';
+  if (rest) $('#esStale').innerHTML += `${stale ? '<br>' : ''}📅 ${esc(rest)}`;
   timeline(list, $('#esList'), stale ? '数据停更期间没有赛程可显示' : '这几天没有符合条件的比赛，可以取消「只看重点」');
 }
 
@@ -805,7 +809,7 @@ function renderAside() {
     <div class="kv"><span>正在进行</span><b class="num" style="color:${live.length ? 'var(--live)' : 'inherit'}">${live.length} 场</b></div>
     ${next ? `<div class="kv" data-kit-item="match/${esc(encodeURIComponent(next.id))}"><span>下一场${isFav(next) ? '关注' : '中国'}</span><b style="text-align:right">${md(next.ts)} ${hm(next.ts)}<br><span class="muted">${esc(next.home && next.away ? `${next.home} vs ${next.away}` : next.stage || next.league)}</span></b></div>` : ''}`;
   $('#favBox').innerHTML = state.fav.size ? `<div class="favs">${[...state.fav].map(n => `<span class="fav-chip">★ ${esc(n)}<button data-unfav="${esc(n)}" title="取消关注">✕</button></span>`).join('')}</div>` : '<div class="muted">还没有关注</div>';
-  $('#sources').innerHTML = (DATA.sources || []).map(s => `<div class="src"><span class="dot ${s.ok ? '' : 'bad'}"></span><span style="flex:1">${esc(s.name)}</span><span class="muted num">${s.ok ? s.count : srcDate(s) ? '停在 ' + srcDate(s) : '失败'}</span></div>`).join('');
+  $('#sources').innerHTML = (DATA.sources || []).map(s => `<div class="src"><span class="dot ${s.ok ? '' : 'bad'}"></span><span style="flex:1">${esc(s.name)}</span><span class="muted num">${s.ok ? (s.next ? `下一场 ${+s.next.t.slice(5, 7)}/${+s.next.t.slice(8, 10)}` : s.count) : srcDate(s) ? '停在 ' + srcDate(s) : '失败'}</span></div>`).join('');
 }
 
 function render() {

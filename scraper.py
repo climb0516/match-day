@@ -34,21 +34,21 @@ LEAGUES = [
     ("CBA", "basketball", "basketball", None),
 ]
 
-# 电竞：PandaScore 项目 slug、中文名、重点赛事关键词、中国战队（英文全名）
+# 电竞：PandaScore 项目路径（/<路径>/matches）、中文名、重点赛事关键词、中国战队（英文全名）
 # 2026-12-26 起不再抓 Liquipedia：它的接口条款只允许编辑 Liquipedia 的项目使用（https://liquipedia.net/api-terms-of-use）。
 # 改用 PandaScore 免费赛程档，令牌放仓库 Secret PANDASCORE_TOKEN；没有令牌时不请求，页面写明数据停在哪天。
 GAMES = [
-    ("league-of-legends", "英雄联盟", r"World Championship|Mid[- ]Season Invitational|\b(Worlds|MSI|LPL|LCK|LEC|LTA)\b(?! (AS|CL|Academy))|Esports World Cup",
+    ("lol", "英雄联盟", r"World Championship|Mid[- ]Season Invitational|\b(Worlds|MSI|LPL|LCK|LEC|LTA)\b(?! (AS|CL|Academy))|Esports World Cup",
      {"Bilibili Gaming", "JD Gaming", "Top Esports", "Anyone's Legend", "Weibo Gaming", "Invictus Gaming",
       "LNG Esports", "EDward Gaming", "Team WE", "Oh My God", "Ultra Prime", "LGD Gaming", "ThunderTalk Gaming",
       "Ninjas in Pyjamas.CN"}),
-    ("kog", "王者荣耀", r"\bKPL\b|King Pro League|World Cup|Esports World Cup|HoK Championship|Honor of Kings World", set()),
+    ("kog", "王者荣耀", r"\bKPL\b|King Pro League|World Cup|Esports World Cup|HoK Championship|Honor of Kings International Championship|Honor of Kings World", set()),
     ("valorant", "无畏契约", r"\bVCT\b|Champions|Masters|Esports World Cup",
      {"EDward Gaming", "Trace Esports", "Bilibili Gaming", "Dragon Ranger Gaming", "FunPlus Phoenix", "JDG Esports",
       "TYLOO", "Nova Esports", "All Gamers", "Wolves Esports", "Xi Lai Gaming", "Titan Esports Club"}),
-    ("cs-go", "CS2", r"Major|\bIEM\b|BLAST|PGL|ESL Pro League|Esports World Cup",
+    ("csgo", "CS2", r"Major|\bIEM\b|BLAST|PGL|ESL Pro League|Esports World Cup",
      {"TYLOO", "Rare Atom", "Lynn Vision Gaming", "The MongolZ.CN"}),
-    ("dota-2", "DOTA2", r"The International|DreamLeague|PGL|BLAST|ESL One|Riyadh|Esports World Cup|FISSURE",
+    ("dota2", "DOTA2", r"The International|DreamLeague|PGL|BLAST|ESL One|Riyadh|Esports World Cup|FISSURE",
      {"Xtreme Gaming", "Azure Ray", "Team Zero", "Yakult Brothers", "Team Tidebound"}),
 ]
 CN_ESPORTS_LEAGUE = re.compile(r"\b(LPL|KPL|King Pro League|China|CN)\b")
@@ -232,6 +232,7 @@ def zhibo8_home():
 # 条款（https://www.pandascore.co/terms-and-condition）：只能在自己网站上展示，须注明「Source: PandaScore」，令牌不能公开。
 # 日历订阅会把数据送出网站，条款没写允许，所以默认不写进 .ics，得到 PandaScore 确认后再改成 True。
 PANDASCORE_IN_ICS = False
+NEXT_MATCH = {}          # 项目路径 → 时间窗口内没有比赛时，窗口之后的下一场（用来区分休赛期和抓取异常）
 
 
 def pandascore(slug, lo, hi):
@@ -239,16 +240,20 @@ def pandascore(slug, lo, hi):
     if not token:
         raise RuntimeError("来源已停用，等待接入 PandaScore（缺少仓库 Secret PANDASCORE_TOKEN）")
     utc = lambda ts: datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    get = lambda path, q: json.loads(fetch(f"https://api.pandascore.co/{slug}/{path}?" + urllib.parse.urlencode(q),
+                                           headers={"Authorization": f"Bearer {token}"}))
     out = []
     for page in range(1, 6):
-        q = urllib.parse.urlencode({"filter[videogame]": slug, "range[begin_at]": f"{utc(lo)},{utc(hi)}",
+        batch = get("matches", {"range[begin_at]": f"{utc(lo)},{utc(hi)}",
                                     "sort": "begin_at", "page[size]": 100, "page[number]": page})
-        batch = json.loads(fetch("https://api.pandascore.co/matches?" + q, headers={"Authorization": f"Bearer {token}"}))
         out += [x for x in map(ps_match, batch) if x]
         if len(batch) < 100:
             break
     if not out:
-        raise ValueError("返回 0 场比赛")
+        nxt = [x for x in map(ps_match, get("matches/upcoming", {"sort": "begin_at", "page[size]": 5})) if x and x["ts"] > hi]
+        if not nxt:                                # 之后也查不到比赛，按来源异常处理
+            raise ValueError("返回 0 场比赛")
+        NEXT_MATCH[slug] = nxt[0]
     return out
 
 
@@ -390,6 +395,8 @@ def main():
         if ms is None:
             events += [e for e in prev_es if e.get("game") == cn and lo <= e["ts"] <= hi]
             continue
+        if slug in NEXT_MATCH:
+            sources[-1]["next"] = {"t": iso(NEXT_MATCH[slug]["ts"]), "league": NEXT_MATCH[slug]["tour"]}
         for m in ms:
             if not lo <= m["ts"] <= hi:
                 continue

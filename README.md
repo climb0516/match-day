@@ -74,13 +74,13 @@ GitHub Pages（index.html 读取同目录 data.json?t=时间戳，不走缓存�
 |---|---|---|---|
 | [直播吧](https://www.zhibo8.com/) 数据接口 `dc.qiumibao.com/shuju/public/index.php`（`_url=/data/index`、`tab=赛程`） | 接口（JSON） | 10 个联赛各一次请求，取整季赛程（当前数据：中超 240 场、英超 380 场等，随赛季变化） | 主数据源，中文队名，带比分和队徽 URL；函数 `qmb_league()` |
 | 直播吧首页 `www.zhibo8.com` | 网页解析（正则匹配 `<li id="saishi…">`） | 首页上全部赛事，约未来 2～3 天 | 取转播频道（最多 4 个）、比赛页链接、队徽；含斯诺克、网球、乒乓球等综合项目；函数 `zhibo8_home()` |
-| [PandaScore](https://www.pandascore.co/) `api.pandascore.co/matches` | 接口（JSON，需令牌） | 5 个项目各 1～5 次请求，过去 3 天 ~ 未来 14 天 | 免费赛程档每小时 1000 次；条款要求注明「Source: PandaScore」、只在自己网站展示，所以默认不写进 .ics（`PANDASCORE_IN_ICS`）；函数 `pandascore()`。2026-12-26 前用 Liquipedia，因其接口条款禁止非编辑用途而停用 |
+| [PandaScore](https://www.pandascore.co/) `api.pandascore.co/<项目>/matches` | 接口（JSON，需令牌） | 5 个项目各 1～5 次请求，过去 3 天 ~ 未来 14 天 | 免费赛程档每小时 1000 次；条款要求注明「Source: PandaScore」、只在自己网站展示，所以默认不写进 .ics（`PANDASCORE_IN_ICS`）；函数 `pandascore()`。2026-12-26 前用 Liquipedia，因其接口条款禁止非编辑用途而停用 |
 | [ESPN](https://www.espn.com/) `site.api.espn.com/apis/site/v2/sports/<路径>/scoreboard?dates=YYYYMMDD` | 接口（JSON） | 仅兜底时使用，逐天请求过去 3 天 ~ 未来 7 天（共 11 次） | 直播吧某联赛失败才用，英文队名；CBA 无 ESPN 路径；函数 `espn_league()` |
 
 **来源配置在哪里 / 如何增删**
 
 - **联赛**：`scraper.py` 里的 `LEAGUES` 列表，每项为（显示名, 项目 football/basketball, 直播吧 type, ESPN 兜底路径或 None）。新增联赛加一行即可，显示名需与直播吧接口的 `league` 参数一致；前端联赛页的列表来自 `data.json` 的 `leagues`，无需改 index.html。
-- **电竞项目**：`GAMES` 列表，每项为（PandaScore 项目 slug, 中文名, 重点赛事正则, 中国战队全名集合）。前端标签顺序写在 index.html 的 `GAMES` 常量。
+- **电竞项目**：`GAMES` 列表，每项为（PandaScore 项目路径, 中文名, 重点赛事正则, 中国战队全名集合）。前端标签顺序写在 index.html 的 `GAMES` 常量。
 - **频道过滤词**：`NOT_TV`（直播吧首页链接里不是频道的文字，如「文字」「集锦」「录像」）。
 - **综合项目占位词**：`SPORT_WORDS`（首页把项目名填进对阵位置时，用来识别并清空对阵）。
 
@@ -118,6 +118,7 @@ GitHub Pages（index.html 读取同目录 data.json?t=时间戳，不走缓存�
 **电竞（PandaScore）**（`pandascore()` + `main()` 第 3 步）
 
 - 来源名为「电竞 <项目>」；没有令牌、请求失败或返回 0 场都标为异常，`updated` 保留上次成功时间，页面显示「停在 M/D」而不是 0 场
+- 时间窗口内 0 场时再查一次 `matches/upcoming`：之后还有比赛就是休赛期，来源记 `next`（下一场时间和赛事），页面写「下一场 M/D」；查不到才按异常处理
 - 取消、延期的比赛不收；双方比分都有且已结束才写比分
 - 失败时沿用旧数据里该项目、且仍在时间窗口内的比赛
 - id：`ps-<PandaScore 比赛 id>`
